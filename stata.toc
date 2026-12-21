@@ -1,0 +1,8 @@
+v 0.0.1
+d Mohammadamin Firouzi
+d firouzima@ut.ac.ir
+d https://github.com/Firouzima/tssynth
+
+d 'tssynth': Two-Step Synthetic Control
+
+p tssynth
