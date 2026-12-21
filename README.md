@@ -23,7 +23,7 @@ tssynth Y [if] [in], trunit(#) trperiod(#) [m(#) tssc_reps(#) tssc_seed(#) tssc_
 - `tssc_seed(#)` sets the random-number seed for reproducibility of the subsampling procedure.
 - `tssc_level(#)` specifies the significance level for the restriction tests. The default is 0.95.
 - `method(type)` specifies the estimation method. The available options are `sc` for conventional synthetic control, `msca` for synthetic control with an intercept, `mscb` for synthetic control without an adding-up constraint, and `mscc` for synthetic control with an intercept and without an adding-up constraint. If specified, the restriction test is bypassed.
-- `vce(vcetype, [type])` Currently, `placebo` is the only available `vcetype`, following Abadie et al. (2010). The optional `onesided` and `stand` suboptions determine how p-values are calculated. If `onesided` is specified, one-sided p-values are reported. If `stand` is specified, standardized p-values are calculated following Galiani and Quistorff (2018). These options can be specified together or separately.
+- `vce(vcetype, [options])` Currently, `placebo` is the only available `vcetype`, following Abadie et al. (2010). The optional `onesided` and `stand` suboptions determine how p-values are calculated. If `onesided` is specified, one-sided p-values are reported. If `stand` is specified, standardized p-values are calculated following Galiani and Quistorff (2018). These options can be specified together or separately.
 
 Running an example
 
