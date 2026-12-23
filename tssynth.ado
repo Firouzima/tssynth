@@ -1,5 +1,5 @@
 *! tssynth: Two-Step Synthetic Control;
-*! Version 0.0.1 December 21, 2026
+*! Version 0.1.0 December 21, 2026
 *! Author: Mohammadamin Firouzi
 *! firouzima@ut.ac.ir
 
