@@ -1,7 +1,15 @@
 *! tssynth: Two-Step Synthetic Control;
-*! Version 0.1.0 December 21, 2026
+*! Version 0.2.0 December 28, 2026
 *! Author: Mohammadamin Firouzi
 *! firouzima@ut.ac.ir
+*! tssynth GitHub repository: https://github.com/Firouzima/tssynth
+
+/*
+Versions
+0.1.0 Dec 21, 2026: Initial version of tssynth
+0.2.0 Dec 28, 2026: Added a leave-one-unit-out robustness test, some graphs and 
+					fixed several minor bugs
+*/
 
 program define tssynth, eclass
     version 19.0 // I have not tested on the earlier versions.
@@ -9,7 +17,7 @@ program define tssynth, eclass
     syntax varname(numeric) [if] [in], TRUnit(integer) TRPeriod(integer) ///
         [METHOD(string) M(integer 0) tssc_reps(integer 500) ///
          tssc_level(real 95) tssc_seed(integer 12345) ///
-         VCE(string)]
+         VCE(string) GRAPH LOUO]
 		 
 	marksample touse, novarlist
 	
@@ -67,6 +75,7 @@ program define tssynth, eclass
     }
 
     // Determine whether automatic model selection is requested
+	local method = lower(strtrim("`method'"))
     local automatic 0
 
     if "`method'" == "" {
@@ -195,9 +204,15 @@ program define tssynth, eclass
     local N_units : word count `units'
 
     tempvar unit_count time_count
-	bysort `unitvar': egen long `unit_count' = total(`touse')
-	bysort `timevar': egen long `time_count' = total(`touse')
+    bysort `unitvar': egen long `unit_count' = total(`touse')
+    bysort `timevar': egen long `time_count' = total(`touse')
 
+    quietly count if `touse' & (`unit_count' != `T' | `time_count' != `N_units')
+    if r(N) > 0 {
+        display as error "Panel must be strongly balanced."
+        exit 459
+    }
+	
 	assert `unit_count' == `T' if `touse'
 	assert `time_count' == `N_units' if `touse'
 
@@ -227,16 +242,20 @@ program define tssynth, eclass
         // Prepare donor labels
         local donorlabels
         local vallabel : value label `unitvar'
+        local d_idx = 0
 
         foreach id of local donors {
+            local ++d_idx
             if "`vallabel'" != "" {
                 local cname : label `vallabel' `id'
+                if `"`cname'"' == "" local cname "`id'"
             }
             else {
                 local cname "`id'"
             }
 
-            local cname = strtoname("`cname'")
+            local donor_disp_`d_idx' `"`cname'"'
+            local cname = strtoname(`"`cname'"')
             local donorlabels `donorlabels' `cname'
         }
 
@@ -483,7 +502,7 @@ program define tssynth, eclass
         // In-space placebo inference
         if "`vce_type'" == "placebo" {
 
-            tempname Yallmat Pplac Pavg
+            tempname Yallmat Pplac Pavg Pgap
 
             // Combine actual treated outcome and donor outcomes
             matrix `Yallmat' = `Ymat', `Xmat'
@@ -493,7 +512,33 @@ program define tssynth, eclass
                 "`Yallmat'", `T0', `adding', `intercept', ///
                 "`DIFmat'", "`RMSPEsc'", ///
                 `onesided_flag', `stand_flag', ///
-                "donorlabels", "`Pplac'", "`Pavg'")
+                "donor_disp_", "`Pplac'", "`Pavg'", "`Pgap'")
+
+            matrix colnames `Pgap' = `donorlabels'
+        }
+
+        // Leave-one-unit-out robustness
+        local n_louo 0
+        local louo_donors ""
+		local louo_idx ""
+
+        if "`louo'" != "" {
+            tempname LOUOyhat LOUOdif LOUOsum Nlouo
+
+            mata: tssynth_louo( ///
+                "`Ymat'", "`Xmat'", "`Wmat'", `T0', ///
+                `adding', `intercept', 1e-4, ///
+                "donorlabels", "donor_disp_", "`LOUOyhat'", "`LOUOdif'", ///
+                "`LOUOsum'", "`Nlouo'", "louo_donors", "louo_idx")
+
+            local n_louo = scalar(`Nlouo')
+
+            if `n_louo' > 0 {
+                matrix rownames `LOUOsum'  = `louo_donors'
+                matrix colnames `LOUOsum'  = ATT RMSPE
+                matrix colnames `LOUOyhat' = `louo_donors'
+                matrix colnames `LOUOdif'  = `louo_donors'
+            }
         }
 
     restore
@@ -589,6 +634,7 @@ program define tssynth, eclass
 
     if "`vce_type'" == "placebo" {
         ereturn matrix placebo_p = `Pplac'
+        ereturn matrix placebo_gaps = `Pgap'
         ereturn scalar placebo_p_avg = `Pavg'
         ereturn local vce "placebo"
         ereturn scalar placebo_onesided = `onesided_flag'
@@ -616,6 +662,130 @@ program define tssynth, eclass
         ereturn scalar tssc_reps = `tssc_reps'
         ereturn scalar tssc_level = `tssc_level'
     }
+
+    if "`louo'" != "" {
+        ereturn scalar louo_n = `n_louo'
+        ereturn local louo_donors "`louo_donors'"
+
+        if `n_louo' > 0 {
+            ereturn matrix louo_summary     = `LOUOsum'
+            ereturn matrix louo_Y_synthetic = `LOUOyhat'
+            ereturn matrix louo_difference  = `LOUOdif'
+        }
+    }
+
+//------------------------------------------------------------------------------
+//                               Generate graphs
+//------------------------------------------------------------------------------
+	
+	if "`graph'" != "" {
+    preserve
+        clear
+        tempname plotmat
+        matrix `plotmat' = e(time), e(Y), e(Y_synthetic), e(difference)
+        matrix colnames `plotmat' = _tss_time _tss_actual _tss_synth _tss_gap
+        quietly svmat double `plotmat', names(col)
+
+        format _tss_time `timefmt'
+
+        // Plot actual vs. synthetic outcome
+        twoway ///
+            (line _tss_actual _tss_time, lcolor(black) lpattern(solid) lwidth(medium)) ///
+            (line _tss_synth  _tss_time, lcolor(gs8) lpattern(dash) lwidth(medium)), ///
+            xline(`trperiod', lcolor(gs8) lpattern(dash)) ///
+            xtitle("`timevar'", margin(t+2)) ///
+            ytitle("`outcome'", margin(r+2)) ///
+            legend(order(1 "Actual" 2 "Synthetic") rows(2) position(11) ///
+                   ring(0) size(small) region(lcolor(black) lwidth(thin) ///
+                   fcolor(white))) ///
+            scheme(s1mono) name(predgraph, replace)
+
+        // Treatment Effect Gap
+        twoway ///
+            (line _tss_gap _tss_time, lcolor(black) lwidth(medium)), ///
+            yline(0, lcolor(gs8) lpattern(dash)) ///
+            xline(`trperiod', lcolor(gs8) lpattern(dash)) ///
+            xtitle("`timevar'", margin(t+2)) ///
+            ytitle("Gap in `outcome'", margin(r+2)) ///
+            legend(off) ///
+            scheme(s1mono) name(gapgraph, replace)
+			
+		// In-space placebo spaghetti plot
+        if "`vce_type'" == "placebo" {
+            clear
+            tempname placmat
+            matrix `placmat' = e(time), e(difference), e(placebo_gaps)
+
+            local plac_cols "_tss_time _tss_gap"
+            local plac_lines ""
+
+            forvalues j = 1/`J' {
+                local plac_cols "`plac_cols' _tss_plac`j'"
+                local plac_lines ///
+                    "`plac_lines' (line _tss_plac`j' _tss_time, lcolor(gs12) lwidth(thin))"
+            }
+
+            matrix colnames `placmat' = `plac_cols'
+            quietly svmat double `placmat', names(col)
+
+            format _tss_time `timefmt'
+
+            if `stand_flag' == 1 {
+                quietly replace _tss_gap = _tss_gap / e(RMSPE)
+                local plac_ytitle "Standardized gap in `outcome'"
+            }
+            else {
+                local plac_ytitle "Gap in `outcome'"
+            }
+
+            twoway ///
+                `plac_lines' ///
+                (line _tss_gap _tss_time, lcolor(black) lpattern(solid) lwidth(medium)), ///
+                yline(0, lcolor(gs8) lpattern(dash)) ///
+                xline(`trperiod', lcolor(gs8) lpattern(dash)) ///
+                xtitle("`timevar'", margin(t+2)) ///
+                ytitle("`plac_ytitle'", margin(r+2)) ///
+                legend(order(`=`J'+1' "`treated_label'" 1 "Placebos") ///
+                       rows(2) position(11) ring(0) size(small) ///
+                       region(lcolor(black) lwidth(thin) fcolor(white))) ///
+                scheme(s1mono) name(placebograph, replace)
+        }
+
+        // Leave-One-Unit-Out trajectories
+        if "`louo'" != "" & `n_louo' > 0 {
+            clear
+            tempname louomat
+            matrix `louomat' = e(time), e(Y), e(Y_synthetic), e(louo_Y_synthetic)
+
+            local louo_cols "_tss_time _tss_actual _tss_synth"
+            local louo_lines ""
+
+            forvalues k = 1/`n_louo' {
+                local louo_cols "`louo_cols' _tss_louo`k'"
+                local louo_lines ///
+                    "`louo_lines' (line _tss_louo`k' _tss_time, lcolor(gs12) lwidth(thin))"
+            }
+
+            matrix colnames `louomat' = `louo_cols'
+            quietly svmat double `louomat', names(col)
+
+            format _tss_time `timefmt'
+
+            twoway ///
+                `louo_lines' ///
+                (line _tss_synth  _tss_time, lcolor(gs8) lpattern(dash) lwidth(medium)) ///
+                (line _tss_actual _tss_time, lcolor(black) lpattern(solid) lwidth(medium)), ///
+                xline(`trperiod', lcolor(gs8) lpattern(dash)) ///
+                xtitle("`timevar'", margin(t+2)) ///
+                ytitle("`outcome'", margin(r+2)) ///
+                legend(order(`=`n_louo'+2' "Actual" `=`n_louo'+1' "Synthetic" 1 "Leave-one-unit-out") ///
+                       rows(3) position(11) ring(0) size(small) ///
+                       region(lcolor(black) lwidth(thin) fcolor(white))) ///
+                scheme(s1mono) name(louograph, replace)
+        }
+		
+    restore
+}
 
 //------------------------------------------------------------------------------
 //            Prepare readable labels for the estimation summary
@@ -668,7 +838,7 @@ program define tssynth, eclass
     display as text _col(`start') "`heading'"
     display as yellow "{hline 85}"
 
-    local pheader "P > |t|"
+    local pheader "p-value"
 
     if "`vce_type'" == "placebo" {
         local pheader "p-value"
@@ -683,7 +853,7 @@ program define tssynth, eclass
         %12s "Effect" ///
         %12s "Std. Err." ///
         %8s "t" ///
-        %15s "`pheader'" ///
+        %17s "`pheader'" ///
         %26s "[95% conf. interval]"
 
     display as yellow "{hline 85}"
@@ -700,7 +870,7 @@ program define tssynth, eclass
                     %12.3f el(e(difference), `i', 1) ///
                     %12s "." ///
                     %8s "." ///
-                    %15.4f el(e(placebo_p), `i', 1) ///
+                    %17.4f el(e(placebo_p), `i', 1) ///
                     %26s "."
             }
             else {
@@ -709,7 +879,7 @@ program define tssynth, eclass
                     %12.3f el(e(difference), `i', 1) ///
                     %12s "." ///
                     %8s "." ///
-                    %15s "." ///
+                    %17s "." ///
                     %26s "."
             }
         }
@@ -724,7 +894,7 @@ program define tssynth, eclass
             %12.3f scalar(`ATTsc') ///
             %12s "." ///
             %8s "." ///
-            %15.4f e(placebo_p_avg) ///
+            %17.4f e(placebo_p_avg) ///
             %26s "."
     }
     else {
@@ -734,13 +904,13 @@ program define tssynth, eclass
             %12.3f scalar(`ATTsc') ///
             %12s "." ///
             %8s "." ///
-            %15s "." ///
+            %17s "." ///
             %26s "."
     }
 
     display as yellow "{hline 85}"
 
-    // Display donor weights
+	// Display donor weights
     display " "
 
     local heading "Estimated Donor Weights"
@@ -749,15 +919,16 @@ program define tssynth, eclass
     display as text _col(`start') "`heading'"
     display as yellow "{hline 85}"
 
-    matrix W = e(W)
+    tempname W W_sum
+    matrix `W' = e(W)
 
-    local donors : rownames W
-    local n = rowsof(W)
+    local donor_ids "`e(donor_ids)'"
+    local n = rowsof(`W')
 
-    matrix W_sum = J(1, 1, 0)
+    matrix `W_sum' = J(1, 1, 0)
 
     forvalues i = 1/`n' {
-        matrix W_sum[1,1] = W_sum[1,1] + W[`i',1]
+        matrix `W_sum'[1,1] = `W_sum'[1,1] + `W'[`i',1]
     }
 
     display as text ///
@@ -768,22 +939,106 @@ program define tssynth, eclass
     display as yellow "{hline 85}"
 
     forvalues r = 1(3)`n' {
+        local id1 : word `r' of `donor_ids'
+        local lbl1 "`id1'"
+        if "`vallabel'" != "" {
+            local lbl1 : label `vallabel' `id1'
+            if `"`lbl1'"' == "" local lbl1 "`id1'"
+        }
+        if ustrlen(`"`lbl1'"') > 14 local lbl1 = usubstr(`"`lbl1'"', 1, 13) + "."
+
         display as result ///
-            _col(4)  %-14s "`: word `r' of `donors''" ///
-            _col(20) %-8.3f el(W, `r', 1) ///
-            _col(32) %-14s "`: word `=`r'+1' of `donors''" ///
-            _col(48) %-8.3f el(W, `=`r'+1', 1) ///
-            _col(60) %-14s "`: word `=`r'+2' of `donors''" ///
-            _col(78) %-8.3f el(W, `=`r'+2', 1)
+            _col(4)  %-14s `"`lbl1'"' ///
+            _col(20) %-8.3f el(`W', `r', 1) _continue
+
+        if `=`r'+1' <= `n' {
+            local id2 : word `=`r'+1' of `donor_ids'
+            local lbl2 "`id2'"
+            if "`vallabel'" != "" {
+                local lbl2 : label `vallabel' `id2'
+                if `"`lbl2'"' == "" local lbl2 "`id2'"
+            }
+            if ustrlen(`"`lbl2'"') > 14 local lbl2 = usubstr(`"`lbl2'"', 1, 13) + "."
+
+            display as result ///
+                _col(32) %-14s `"`lbl2'"' ///
+                _col(48) %-8.3f el(`W', `=`r'+1', 1) _continue
+        }
+
+        if `=`r'+2' <= `n' {
+            local id3 : word `=`r'+2' of `donor_ids'
+            local lbl3 "`id3'"
+            if "`vallabel'" != "" {
+                local lbl3 : label `vallabel' `id3'
+                if `"`lbl3'"' == "" local lbl3 "`id3'"
+            }
+            if ustrlen(`"`lbl3'"') > 14 local lbl3 = usubstr(`"`lbl3'"', 1, 13) + "."
+
+            display as result ///
+                _col(60) %-14s `"`lbl3'"' ///
+                _col(78) %-8.3f el(`W', `=`r'+2', 1) _continue
+        }
+
+        display ""
     }
 
     display as yellow "{hline 85}"
 
     display as text ///
         _col(60) "Sum of Weights" ///
-        _col(78) as result %-8.3f el(W_sum, 1, 1)
+        _col(78) as result %-8.3f el(`W_sum', 1, 1)
 
     display as yellow "{hline 85}"
+
+    // Display leave-one-unit-out robustness results
+	if "`louo'" != "" {
+		display " "
+
+		local heading "Leave-One-Unit-Out Robustness"
+		local start = floor((85 - length("`heading'")) / 2) + 1
+
+		display as text _col(`start') "`heading'"
+		display as yellow "{hline 85}"
+
+		tempname LOUOtab
+		matrix `LOUOtab' = e(louo_summary)
+
+		display as text ///
+			%31s "Dropped Unit" ///
+			%26s "ATT" ///
+			%26s "Pre-RMSPE"
+
+		display as yellow "{hline 85}"
+
+		display as result ///
+			%31s "Baseline" ///
+			%26.3f scalar(`ATTsc') ///
+			%26.3f scalar(`RMSPEsc')
+
+		display as yellow "{hline 85}"
+
+		forvalues k = 1/`n_louo' {
+			local idx : word `k' of `louo_idx'
+			local did : word `idx' of `donor_ids'
+			local lbl "`did'"
+
+			if "`vallabel'" != "" {
+				local lbl : label `vallabel' `did'
+				if `"`lbl'"' == "" local lbl "`did'"
+			}
+
+			if ustrlen(`"`lbl'"') > 31 {
+				local lbl = usubstr(`"`lbl'"', 1, 30) + "."
+			}
+
+			display as result ///
+				%31s `"`lbl'"' ///
+				%26.3f el(`LOUOtab', `k', 1) ///
+				%26.3f el(`LOUOtab', `k', 2)
+		}
+
+		display as yellow "{hline 85}"
+    }
 
 end
 
@@ -1105,18 +1360,18 @@ void tssynth_placebo_p(
     real scalar standardize,
     string scalar labelsname,
     string scalar Pname,
-    string scalar Pavgname)
+    string scalar Pavgname,
+	string scalar Sname)
 {
     real matrix Yall, X, X_pre, S
     real colvector Y, Y_pre, W, Y_hat, difference
     real colvector actual_residuals, actual_std
     real rowvector Xmean, index
     real matrix P
-    string rowvector names
     real rowvector avgS
     real scalar N, T, j, i
     real scalar alpha, Ymean, RMSPE, actual_RMSPE
-    real scalar count, pvalue
+    real scalar count
     real scalar T1, avg_actual, avg_count, avg_p
 
     // Load the complete outcome matrix:
@@ -1126,16 +1381,13 @@ void tssynth_placebo_p(
 
     T = rows(Yall)
     N = cols(Yall)
-    
-    // Load donor country names in the same order as Yall
-    names = tokens(st_local(labelsname))
 
     actual_residuals = st_matrix(residualname)
     actual_RMSPE = st_numscalar(RMSPEname)
 
     if (standardize == 1) {
 
-        if (actual_RMSPE = 0 | missing(actual_RMSPE)) {
+        if (actual_RMSPE == 0 | missing(actual_RMSPE)) {
             errprintf("Standardized placebo inference requires positive treated-unit pre-treatment RMSPE.\n")
             _error(498)
         }
@@ -1154,7 +1406,7 @@ void tssynth_placebo_p(
 
     for (j=2; j<=N; j++) {
 
-        printf("%s... ", names[j-1])
+        printf("%s... ", st_local(labelsname + strofreal(j-1)))
         displayflush()
 
         // Pseudo-treated outcome
@@ -1200,7 +1452,7 @@ void tssynth_placebo_p(
 
         if (standardize == 1) {
 
-            if (RMSPE = 0 | missing(RMSPE)) {
+            if (RMSPE == 0 | missing(RMSPE)) {
                 errprintf("Standardized placebo inference encountered zero pre-treatment RMSPE.\n")
                 _error(498)
             }
@@ -1284,6 +1536,116 @@ void tssynth_placebo_p(
 
     st_numscalar(Pavgname, avg_p)
     st_matrix(Pname, P)
+	st_matrix(Sname, S)
+}
+
+// Leave-one-unit-out robustness test
+
+void tssynth_louo(
+    string scalar Yname,
+    string scalar Xname,
+    string scalar Wname,
+    real scalar T0,
+    real scalar adding,
+    real scalar intercept,
+    real scalar tol,
+    string scalar labelsname,
+	string scalar dispname,
+    string scalar YhatLOOname,
+    string scalar DifLOOname,
+    string scalar Sumname,
+    string scalar Nname,
+    string scalar droppedname,
+	string scalar idxname)
+{
+    real matrix X, X_sub, X_pre, Yhat_loo, Dif_loo, Sum_mat
+    real colvector Y, Y_pre, W, W_sub, Y_hat, diff, pos_idx
+    real rowvector Xmean, keep_idx
+    string rowvector names, dropped_names
+    real scalar T, J, K, k, j
+    real scalar alpha, Ymean, rmspe, att
+
+    Y = st_matrix(Yname)
+    X = st_matrix(Xname)
+    W = st_matrix(Wname)
+
+    T = rows(Y)
+    J = cols(X)
+
+    names = tokens(st_local(labelsname))
+    pos_idx = selectindex(W :> tol)
+    K = length(pos_idx)
+
+    st_numscalar(Nname, K)
+
+    if (K == 0) {
+        st_local(droppedname, "")
+		st_local(idxname, "")
+        return
+    }
+
+    Yhat_loo = J(T, K, .)
+    Dif_loo  = J(T, K, .)
+    Sum_mat  = J(K, 2, .)
+    dropped_names = J(1, K, "")
+
+    printf("Running leave-one-unit-out: ")
+
+    for (k=1; k<=K; k++) {
+
+        j = pos_idx[k]
+        dropped_names[k] = names[j]
+
+        printf("%s... ", st_local(dispname + strofreal(j)))
+        displayflush()
+
+        keep_idx = select(1..J, (1..J):!=j)
+        X_sub = X[, keep_idx]
+
+        Y_pre = Y[|1,1 \ T0,1|]
+        X_pre = X_sub[|1,1 \ T0,cols(X_sub)|]
+
+        alpha = 0
+
+        if (intercept == 1) {
+            Ymean = mean(Y_pre)
+            Xmean = mean(X_pre)
+
+            Y_pre = Y_pre :- Ymean
+            X_pre = X_pre :- J(T0,1,1)*Xmean
+        }
+
+        W_sub = tssynth_optimize(X_pre, Y_pre, adding, "", 1)
+
+        if (intercept == 1) {
+            alpha = Ymean - Xmean*W_sub
+        }
+
+        Y_hat = J(T,1,1)*alpha + X_sub*W_sub
+        diff  = Y - Y_hat
+
+        rmspe = sqrt(mean(diff[|1,1 \ T0,1|]:^2))
+
+        if (T > T0) {
+            att = mean(diff[|T0+1,1 \ T,1|])
+        }
+        else {
+            att = .
+        }
+
+        Yhat_loo[, k] = Y_hat
+        Dif_loo[, k]  = diff
+        Sum_mat[k, .] = (att, rmspe)
+    }
+
+    printf("\n")
+
+    st_matrix(YhatLOOname, Yhat_loo)
+    st_matrix(DifLOOname, Dif_loo)
+    st_matrix(Sumname, Sum_mat)
+    st_local(droppedname, invtokens(dropped_names))
+	st_local(idxname, invtokens(strofreal(pos_idx')))
+	
 }
 
 //******************************************************************************
