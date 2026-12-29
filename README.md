@@ -29,7 +29,7 @@ tssynth Y [if] [in], trunit(#) trperiod(#) ///
 
 ## Examples
 
-### [Example 1] Mock Data from Li and Shankar (2024)
+### [Example 1] Implementing the Restriction Tests of Li and Shankar (2024)
 
 ``` stata
 use "https://raw.githubusercontent.com/firouzima/tssynth/master/data/mock_data.dta", clear
@@ -130,7 +130,36 @@ All coefficients are uniquely identified.
 
 ![](https://raw.githubusercontent.com/Firouzima/tssynth/refs/heads/main/Examples/mock_graph.png)
 
-### [Example 2] German Reunification
+### [Example 2] Estimating Treatment Effects Using Alternative SC Variants
+
+``` stata
+local methods sc msca mscb mscc
+
+foreach m of local methods {
+    qui tssynth outcome, trunit(0) trperiod(77) method(`m')
+    di as text "`m': " as result %12.5f e(ATT)
+}
+```
+
+Result:
+
+```         
+sc:     2704.17900
+msca:   2192.79458
+mscb:   1131.97094
+mscc:   1149.92912
+```
+
+The ATT estimates from `tssynth` are compared to those obtained via the original MATLAB code of Li and Shankar (2024).
+
+| Method | Stata (`tssynth`) |     MATLAB | Difference |
+|:-------|------------------:|-----------:|-----------:|
+| SC     |        2704.17900 | 2704.17333 |    0.00567 |
+| MSCa   |        2192.79458 | 2192.79461 |   -0.00003 |
+| MSCb   |        1131.97094 | 1131.97080 |    0.00014 |
+| MSCc   |        1149.92912 | 1149.92927 |   -0.00015 |
+
+### [Example 3] German Reunification Provided by Francis (2025)
 
 This example uses the dataset from Francis's (2025) replication of Abadie et al. (2015).
 
@@ -166,12 +195,10 @@ Output:
                 Selected model                                                 msca
 ------------------------------------------------------------------------------------
 All coefficients are uniquely identified.
-Running placebos: Australia... Austria... Belgium... Denmark... France... Greece...
-Italy... Japan... Netherlands... New Zealand... Norway... Portugal... Spain...
-Switzerland... UK... USA... 
-Running leave-one-unit-out: Australia... Austria... Greece... Italy... New Zealand...
-Norway... UK... USA... 
-
+Running placebos: Australia... Austria... Belgium... Denmark... France... Greece... Italy... Japan... Netherlands... New Zealand... Norway... Portugal... Spain... Switz
+> erland... UK... USA... 
+Running leave-one-unit-out: Australia... Austria... Greece... Italy... New Zealand... Norway... UK... USA... 
+ 
                             Synthetic Control Estimation
 ------------------------------------------------------------------------------------
                    Outcome :          gdp              Treated Unit : West Germany
