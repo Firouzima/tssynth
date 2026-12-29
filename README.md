@@ -150,7 +150,7 @@ mscb:   1131.97094
 mscc:   1149.92912
 ```
 
-The ATT estimates from `tssynth` are compared to those obtained via the original MATLAB code of Li and Shankar (2024).
+The ATT estimates from `tssynth` are compared to those obtained via the original MATLAB code of Li and Shankar (2024) in the table below.
 
 | Method | Stata (`tssynth`) |     MATLAB | Difference |
 |:-------|------------------:|-----------:|-----------:|
