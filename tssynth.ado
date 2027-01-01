@@ -1,5 +1,5 @@
-*! tssynth: Two-Step Synthetic Control;
-*! Version 0.2.0 December 28, 2026
+*! tssynth: Two-Step Synthetic Control
+*! Version 0.2.1 January 1, 2027
 *! Author: Mohammadamin Firouzi
 *! firouzima@ut.ac.ir
 *! tssynth GitHub repository: https://github.com/Firouzima/tssynth
@@ -7,8 +7,9 @@
 /*
 Versions
 0.1.0 Dec 21, 2026: Initial version of tssynth
-0.2.0 Dec 28, 2026: Added a leave-one-unit-out robustness test, some graphs and 
-					fixed several minor bugs
+0.2.0 Dec 28, 2026: Added a leave-one-unit-out robustness test, graphs, and
+                    fixed several minor bugs
+0.2.1 Jan 01, 2027: Removed default seed from tssc_seed()
 */
 
 program define tssynth, eclass
@@ -16,7 +17,7 @@ program define tssynth, eclass
 
     syntax varname(numeric) [if] [in], TRUnit(integer) TRPeriod(integer) ///
         [METHOD(string) M(integer 0) tssc_reps(integer 500) ///
-         tssc_level(real 95) tssc_seed(integer 12345) ///
+         tssc_level(real 95) tssc_seed(numlist integer >0 max=1) ///
          VCE(string) GRAPH LOUO]
 		 
 	marksample touse, novarlist
@@ -304,8 +305,10 @@ program define tssynth, eclass
                 exit 198
             }
 
-            // Initialize random seed
-            set seed `tssc_seed'
+            // Initialize random seed only if specified
+            if "`tssc_seed'" != "" {
+                set seed `tssc_seed'
+            }
 
             // Estimate unrestricted MSC(c) on the full sample
             tempname W0 ALPHA0 YHAT0 RES0 RMSPE0 PG0 UNIQUE0 SUMW0
