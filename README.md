@@ -20,7 +20,7 @@ tssynth Y [if] [in], trunit(#) trperiod(#) ///
 - `trperiod(#)` indicates the treatment period. The time variable must be declared in the `xtset` command.
 - `m(#)` sets the subsample size in the restriction tests. As a rule of thumb, when the number of pre-treatment periods ($T_0$) is large (for example $T_0 = 80$), `m()` can be selected between $T_0/4$ and $T_0$. Otherwise, a range between $T_0/2$ and $T_0$ is appropriate. The default is `m(T_0)`.
 - `tssc_reps(#)` sets the number of subsampling replications in the restriction tests. The default is `tssc_reps(500)`.
-- `tssc_seed(#)` sets the random-number seed for reproducibility of the subsampling procedure. The default is `tssc_seed(12345)`.
+- `tssc_seed(#)` sets the random-number seed for reproducibility of the subsampling procedure.
 - `tssc_level(#)` specifies the confidence level for the restriction tests. The default is 95 (i.e., 95%).
 - `method(type)` specifies the estimation method. The available options are `sc` for conventional synthetic control, `msca` for synthetic control with an intercept, `mscb` for synthetic control without an adding-up constraint, and `mscc` for synthetic control with an intercept and without an adding-up constraint. If this option is specified, the restriction tests are bypassed.
 - `vce(vcetype [suboptions])` specifies how p-values are computed. Currently, `placebo` is the only available `vcetype`, following Abadie et al. (2010). The optional `onesided` and `stand` suboptions determine how p-values are calculated. If `onesided` is specified, one-sided p-values are reported. If `stand` is specified, standardized p-values are calculated following Galiani and Quistorff (2018). These options can be specified together or separately.
@@ -36,7 +36,7 @@ use "https://raw.githubusercontent.com/firouzima/tssynth/master/data/mock_data.d
 
 xtset unit time
 
-tssynth outcome, trunit(0) trperiod(77) graph
+tssynth outcome, trunit(0) trperiod(77) tssc_seed(1304) graph
 
 local mygraphs predgraph gapgraph
 
@@ -55,9 +55,9 @@ The command returns the following results:
 ------------------------------------------------------------------------------------
               Restriction test    Statistic       Lower       Upper        Decision
 ------------------------------------------------------------------------------------
-            Joint restrictions        19.69        0.05        8.02        Rejected
-         Adding-up restriction     400.0837        0.01      130.12        Rejected
-    Zero-intercept restriction   16182.3869      441.19  2943710.51    Not rejected
+            Joint restrictions        18.28        0.04        9.00        Rejected
+         Adding-up restriction     400.0837        0.01      133.05        Rejected
+    Zero-intercept restriction   16182.3869     1652.94  3311304.11    Not rejected
 ------------------------------------------------------------------------------------
                 Selected model                                                 mscb
 ------------------------------------------------------------------------------------
@@ -150,7 +150,7 @@ mscb:   1131.97094
 mscc:   1149.92912
 ```
 
-The ATT estimates from `tssynth` are compared to those obtained via the original MATLAB code of Li and Shankar (2024) in the table below.
+The ATT estimates from `tssynth` are compared to those obtained via the original MATLAB code of Li and Shankar (2024).
 
 | Method | Stata (`tssynth`) |     MATLAB | Difference |
 |:-------|------------------:|-----------:|-----------:|
@@ -168,8 +168,8 @@ use "https://raw.githubusercontent.com/firouzima/tssynth/master/data/repgermany_
 
 xtset country_id year
 
-tssynth gdp, trunit(17) trperiod(1990) vce(placebo stand) tssc_reps(1000) ///
-             louo graph
+tssynth gdp, trunit(17) trperiod(1990) tssc_reps(1000) tssc_seed(1304) ///
+             vce(placebo stand) louo graph
 
 local mygraphs predgraph louograph gapgraph placebograph
 
@@ -188,15 +188,14 @@ Output:
 ------------------------------------------------------------------------------------
               Restriction test    Statistic       Lower       Upper        Decision
 ------------------------------------------------------------------------------------
-            Joint restrictions        11.85        0.04        9.13        Rejected
-         Adding-up restriction       0.0853        0.00        0.18    Not rejected
+            Joint restrictions        13.57        0.04        8.15        Rejected
+         Adding-up restriction       0.0853        0.00        0.17    Not rejected
     Zero-intercept restriction                                           Not tested
 ------------------------------------------------------------------------------------
                 Selected model                                                 msca
 ------------------------------------------------------------------------------------
 All coefficients are uniquely identified.
-Running placebos: Australia... Austria... Belgium... Denmark... France... Greece... Italy... Japan... Netherlands... New Zealand... Norway... Portugal... Spain... Switz
-> erland... UK... USA... 
+Running placebos: Australia... Austria... Belgium... Denmark... France... Greece... Italy... Japan... Netherlands... New Zealand... Norway... Portugal... Spain... Switzerland... UK... USA... 
 Running leave-one-unit-out: Australia... Austria... Greece... Italy... New Zealand... Norway... UK... USA... 
  
                             Synthetic Control Estimation
