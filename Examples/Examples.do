@@ -5,7 +5,7 @@ use "https://raw.githubusercontent.com/firouzima/tssynth/master/data/mock_data.d
 
 xtset unit time
 
-tssynth outcome, trunit(0) trperiod(77) graph
+tssynth outcome, trunit(0) trperiod(77) tssc_seed(1304) graph
 
 local mygraphs predgraph gapgraph
 
@@ -27,8 +27,8 @@ use "https://raw.githubusercontent.com/firouzima/tssynth/master/data/repgermany_
 
 xtset country_id year
 
-tssynth gdp, trunit(17) trperiod(1990) vce(placebo stand) tssc_reps(1000) ///
-             louo graph
+tssynth gdp, trunit(17) trperiod(1990) tssc_reps(1000) tssc_seed(1304) ///
+             vce(placebo stand) louo graph
 
 local mygraphs predgraph louograph gapgraph placebograph
 
